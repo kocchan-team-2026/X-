@@ -1,6 +1,7 @@
 """予約投稿・即時投稿と、投稿履歴の集計。"""
 import asyncio
 import os
+import re
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -13,6 +14,8 @@ from ..storage import append_posts_log, load_sched, read_posts_log, save_sched
 
 
 SCHED_LOCK = asyncio.Lock()
+# 古い予約の src(パス1本)から「<投稿フォルダ>/<ファイル名>」を取り出す。加工済み(_edited/)も元と同じ名前
+_LEGACY_SRC_RE = re.compile(r"posts[\\/]([^\\/]+)[\\/](?:_edited[\\/])?([^\\/]+)$")
 
 
 def media_key(path: str) -> str:
@@ -49,9 +52,9 @@ async def add_sched(work_id: str, profile_id: str, pname: str, text: str, paths:
     snap = STATE_DIR / "_sched" / sid
     snap.mkdir(parents=True, exist_ok=True)
     kept = []
-    for src in paths:
-        dst = snap / Path(src).name
-        await asyncio.to_thread(shutil.copy2, src, dst)
+    for path in paths:  # src(元の鍵の一覧)を上書きしないよう、別の名前にする
+        dst = snap / Path(path).name
+        await asyncio.to_thread(shutil.copy2, path, dst)
         kept.append(str(dst))
     e = {"id": sid, "at": at.isoformat(timespec="minutes"), "status": "pending",
          "work_id": work_id, "profile_id": profile_id, "profile_name": pname,
@@ -68,8 +71,11 @@ def posted_media() -> dict[tuple[str, str], set[str]]:
     古い記録で元ファイルが分からないものは \"?/…#連番\" になる(パスで区別して本数を数える)"""
     out: dict[tuple[str, str], set[str]] = {}
 
-    def add(work_id: str, profile_id: str, src: list[str] | None, media: list[str]) -> None:
+    def add(work_id: str, profile_id: str, src: list[str] | str | None, media: list[str]) -> None:
         keys = out.setdefault((work_id, profile_id), set())
+        if isinstance(src, str):  # 古い記録: 鍵の一覧ではなく元ファイルのパス1本(別のPCのパスのこともある)
+            m = _LEGACY_SRC_RE.search(src)
+            src = [f"{m.group(1)}/{m.group(2)}"] if m else None
         # 元が不明な記録は、予約用コピーのパスで区別する(同じ投稿が予約と投稿ログの両方に出ても1件と数える)
         keys.update(src or [k if not k.startswith("?/") else f"{k}#{m}" for m, k in ((m, media_key(m)) for m in media)])
 
