@@ -1,5 +1,6 @@
 """作品(Discordスレッド単位)と、保存した投稿の管理。"""
 import json
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +23,24 @@ def find_work_urls(text: str) -> list[dict]:
                 found.append({"url": u, "site": label})
                 break
     return found
+
+
+# MyFans のアフィリエイトリンク(MyFans のアフィリエイト管理画面で作る短縮URL)。今までの登録分は全て https://mfco.link/r/<英数字24文字>
+MYFANS_AFF_RE = re.compile(r"^https://mfco\.link/r/[A-Za-z0-9]{24}$")
+MYFANS_AFF_HOST = "mfco.link"
+
+
+def find_affiliate_links(text: str) -> tuple[list[str], list[str]]:
+    """メッセージ内の MyFans アフィリエイトリンク(mfco.link)を (正しい形式, 形式が合わない) に分けて返す。
+    mfco.link 以外のURLは対象外(作品URLなどは find_work_urls が扱う)"""
+    ok: list[str] = []
+    bad: list[str] = []
+    for u in ANY_URL_RE.findall(text):
+        u = u.rstrip(").,」』>。、)!?!?/")  # 文末の句読点・閉じ括弧・末尾の / は、URLの一部とみなさない
+        host = (urlparse(u).hostname or "").lower()
+        if host == MYFANS_AFF_HOST or host.endswith("." + MYFANS_AFF_HOST):
+            (ok if MYFANS_AFF_RE.match(u) else bad).append(u)
+    return list(dict.fromkeys(ok)), list(dict.fromkeys(bad))
 
 
 def add_work_urls(work_id: str, urls: list[dict]) -> list[dict]:

@@ -13,7 +13,7 @@ from .services.followups import followup_loop
 from .services.routine import routine_loop
 from .services.scheduler import scheduler_loop
 from .services import fanza
-from .services.works import add_work_urls, work_affiliate, set_affiliate, already_saved, find_work_urls, save_tweet
+from .services.works import add_work_urls, work_affiliate, set_affiliate, already_saved, find_work_urls, find_affiliate_links, save_tweet
 from .web.app import start_web
 
 intents = discord.Intents.default()
@@ -87,8 +87,9 @@ async def process(msg: discord.Message, notify: bool = True) -> bool:
         return True
     m = URL_RE.search(msg.content)
     work_urls = [] if ENT else find_work_urls(msg.content)  # エンタメ用は作品URLなし
-    # スレッド外の MyFans/FANZA だけの投稿は、紐づけ先の作品がないので無視
-    if not m and not (work_urls and in_thread):
+    aff_ok, aff_bad = ([], []) if ENT else find_affiliate_links(msg.content)  # MyFans のアフィリエイトリンク(mfco.link)
+    # スレッド外の MyFans/FANZA/アフィリエイトリンクだけの投稿は、紐づけ先の作品がないので無視
+    if not m and not ((work_urls or aff_ok or aff_bad) and in_thread):
         return True
     # 作品ID: スレッド内なら そのスレッドID。スレッド外なら このメッセージID。
     # (メッセージから作ったスレッドのIDは元メッセージIDと同じなので、最初の投稿と後続が同じ作品になる)
@@ -108,6 +109,19 @@ async def process(msg: discord.Message, notify: bool = True) -> bool:
                     notes.append("アフィリエイトリンクを自動作成")
                 else:
                     notes.append("アフィリエイトリンクを作れませんでした(手動で登録してください)")
+        # MyFans のアフィリエイトリンク: 正しい形式なら作品のアフィリエイトリンク欄に入れる(=そのまま投稿対象)。合わなければ入れない
+        warn = bool(aff_bad)
+        if aff_ok:
+            link = aff_ok[-1]
+            old = await asyncio.to_thread(work_affiliate, work_id)
+            if old != link:
+                await asyncio.to_thread(set_affiliate, work_id, link)
+            notes.append("アフィリエイトリンクを登録" + (f"(前のリンクを置き換え)" if old and old != link else ""))
+            if len(aff_ok) > 1:
+                notes.append(f"※リンクが{len(aff_ok)}個あったので、最後のものを登録しました")
+        for u in aff_bad:
+            notes.append(f"⚠️ 形式が合わないため登録しませんでした: {u[:80]}\n"
+                         "   (正しい形: https://mfco.link/r/ のあとに英数字24文字。コピーし直してください)")
         tw = None
         if m:
             if await asyncio.to_thread(already_saved, work_id, m.group(2)):
@@ -117,7 +131,7 @@ async def process(msg: discord.Message, notify: bool = True) -> bool:
                     save_tweet, m.group(1), m.group(2), work_id,
                     {"url": msg.jump_url, "thread": msg.channel.name if in_thread else None})
                 notes.append("X投稿を保存")
-        await msg.add_reaction("✅" if (tw or work_urls) else "♻️")
+        await msg.add_reaction("⚠️" if (warn and not (tw or work_urls or aff_ok)) else "✅" if (tw or work_urls or aff_ok) else "♻️")
         summary = " / ".join(notes) or "変更なし"
 
         if in_thread:
@@ -165,9 +179,9 @@ async def retry_unsaved(hours: int = RETRY_HOURS) -> None:
         try:
             async for msg in box.history(after=cutoff, oldest_first=True, limit=None):
                 mine = {str(r.emoji) for r in msg.reactions if r.me}
-                if msg.author.bot or mine & {"✅", "♻️"}:
+                if msg.author.bot or mine & {"✅", "♻️", "⚠️"}:
                     continue
-                if not (URL_RE.search(msg.content) or (not ENT and find_work_urls(msg.content))):
+                if not (URL_RE.search(msg.content) or (not ENT and (find_work_urls(msg.content) or any(find_affiliate_links(msg.content))))):
                     continue
                 if "❌" in mine:
                     await msg.remove_reaction("❌", client.user)
