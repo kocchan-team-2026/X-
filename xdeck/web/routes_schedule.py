@@ -8,7 +8,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from ..api_client import api, register_imp_alert
+from ..api_client import api, register_imp_alert, res_error
 from ..config import BOARD_NAME, IMP_TARGET, STATE_DIR, group_ok
 from ..services.bulk import BULK, run_bulk
 from ..services.scheduler import SCHED_LOCK, add_sched, send_post
@@ -50,6 +50,8 @@ async def api_post(req):
     body = await req.json()
     profile_id, text, _name, paths = await build_post(body)
     res = await send_post(body.get("work_id", ""), profile_id, text, paths)
+    if res.get("code") != 0:  # 画面に「1 failed」ではなく本当の理由を出す
+        res = {**res, "msg": res_error(res)}
     return web.json_response(res)
 
 

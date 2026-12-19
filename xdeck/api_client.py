@@ -52,6 +52,15 @@ def job_error(job: dict, default: str = "Xdeck 側で投稿に失敗しました
     return (job.get("error") or " / ".join(dict.fromkeys(msgs)) or default)[:300]
 
 
+def res_error(res: dict, default: str = "Xdeck 側で失敗しました") -> str:
+    """x/bulk などが code!=0 で返したときの失敗理由。msg は「1 failed」だけのことが多く、
+    本当の理由は data(ジョブ)の steps[].error に入っている"""
+    data = res.get("data") if isinstance(res.get("data"), dict) else {}
+    if data.get("steps") or data.get("error"):
+        return job_error(data, res.get("msg") or default)
+    return str(res.get("msg") or res)[:300] or default
+
+
 def stop_browser(profile_id: str) -> bool:
     """アカウントのブラウザ(Xdeck 上の)を止める。次にそのアカウントで操作すると、Xdeck が自動で起動し直す。
     通信が通らなくなったアカウントは、これで復活することが多い。失敗しても例外は出さない"""

@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from ..api_client import api, get_profiles
 from ..config import ENT, FORTUNE, STATE_DIR, group_ok
 from ..storage import load_sched, save_sched, write_json_atomic
+from . import account_health
 from .bulk import BULK, run_bulk
 from .imps import last_tweets
 from .scheduler import SCHED_LOCK
@@ -111,6 +112,11 @@ async def generate(cfg_slot: dict, day: str, start_s: str, end_s: str) -> dict:
     notes: list[str] = []
     profs = await asyncio.to_thread(get_profiles)
     ids = [p["id"] for p in profs if group_ok(p["group"])]
+    bad = account_health.excluded_ids(take_trial=True)  # 失敗が続いて外したアカウント(試す時期が来たものは1回通す)
+    if bad & set(ids):
+        names = [p["name"] for p in profs if p["id"] in bad and p["id"] in ids]
+        notes.append(f"失敗が続いていて除外: {len(names)}件({'、'.join(names[:10])})")
+        ids = [i for i in ids if i not in bad]
     if cfg_slot["mode"] == "imp_below":
         limit = int(cfg_slot.get("imp_max", 1000))
         views = await morning_imps(day, hm_dt(day, start_s), ids)

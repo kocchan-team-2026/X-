@@ -6,9 +6,9 @@ import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from ..api_client import JobTimeout, api, job_error, register_imp_alert, wait_job
+from ..api_client import JobTimeout, api, job_error, register_imp_alert, res_error, wait_job
 from ..config import POSTS_DIR, SCHED_GRACE_MIN, STATE_DIR
-from . import recovery
+from . import account_health, recovery
 from .works import work_thread
 from ..storage import append_posts_log, load_sched, read_posts_log, save_sched
 
@@ -111,14 +111,18 @@ async def run_due_posts() -> None:
         items = load_sched()
         due = [x for x in items if x["status"] == "pending" and datetime.fromisoformat(x["at"]) <= now]
         for x in due:
-            if now - datetime.fromisoformat(x["at"]) > timedelta(minutes=SCHED_GRACE_MIN):
+            why = account_health.skip_reason(x["profile_id"], x.get("created", "")) if x.get("routine") and not x.get("retries") else None  # 手動の「再試行」は通す
+            if why:
+                x.update(status="missed", error=why, finished=now.isoformat(timespec="seconds"))
+            elif now - datetime.fromisoformat(x["at"]) > timedelta(minutes=SCHED_GRACE_MIN):
                 x["status"] = "missed"
             else:
                 x["status"] = "running"
         if due:
             save_sched(items)
     failures: list[str] = []  # 自動再実行でも投稿できなかったもの(まとめて Discord に通知)
-    missed = [d for d in due if d["status"] == "missed"]
+    health_msgs: list[str] = []  # アカウントを定常予約から外した/戻した知らせ
+    missed = [d for d in due if d["status"] == "missed" and not d.get("error")]  # 外したアカウントの見送りは、外したときに通知済み
     if missed:
         failures += [f"・{d['profile_name']} {d['at'][5:16].replace('T', ' ')} 「{d['text'][:25]}」 → 予約時刻に停止していたため見送り" for d in missed]
     for x in [d for d in due if d["status"] == "running"]:
@@ -127,7 +131,8 @@ async def run_due_posts() -> None:
         try:
             res = await send_post(x["work_id"], x["profile_id"], x["text"], x["media"], x.get("src"))
             if res.get("code") != 0:
-                raise RuntimeError(res.get("msg") or str(res))
+                job = res.get("data") if isinstance(res.get("data"), dict) else {}
+                raise RuntimeError(res_error(res, "Xdeck 側で投稿に失敗しました"))
             jid = (res.get("data") or {}).get("job_id")
             job = await wait_job(jid)
             if job.get("failed", 0) > 0 or str(job.get("state")).lower() in ("failed", "error"):
@@ -168,7 +173,14 @@ async def run_due_posts() -> None:
             else:
                 result["error_kind"] = kind
                 tried = f"(自動再実行{n}回: " + " / ".join(log) + ")" if n else ""
-                failures.append(f"・{x['profile_name']} {x['at'][5:16].replace('T', ' ')} 「{x['text'][:25]}」\n  原因: {recovery.KIND_LABEL[kind]} — {err[:120]}{tried}")
+                failures.append(f"・{x['profile_name']} {x['at'][5:16].replace('T', ' ')} 「{x['text'][:25]}」\n  原因: {recovery.KIND_LABEL[kind]} — {err[:200]}{tried}")
+                hmsg = account_health.record(x["profile_id"], x["profile_name"], False, kind, err)
+                if hmsg:
+                    health_msgs.append(hmsg)
+        if status == "done":
+            hmsg = account_health.record(x["profile_id"], x["profile_name"], True)
+            if hmsg:
+                health_msgs.append(hmsg)
         async with SCHED_LOCK:
             items = load_sched()
             for y in items:
@@ -180,6 +192,8 @@ async def run_due_posts() -> None:
     if failures:
         head = f"⚠️ 予約投稿を出せませんでした({len(failures)}件)。ボードの「予約履歴」で確認してください\n"
         await recovery.notify(head + "\n".join(failures[:8]) + (f"\n…ほか{len(failures) - 8}件" if len(failures) > 8 else ""))
+    for m in health_msgs:
+        await recovery.notify(m)
 
 
 async def recover_running() -> None:

@@ -9,16 +9,17 @@ from ..config import BOARD_NAME, CHANNEL_IDS, ENT, FORTUNE, GALLERY_URL, NOTIFY_
 from . import discord_link, status
 
 RETRY_DELAYS_MIN = [2, 10, 30]  # 失敗してから、1回目・2回目・3回目の再実行までの間隔(分)
-RETRY_MAX = {"xdeck_down": 3, "network": 2, "session": 2, "other": 2}  # 種類ごとの最大再実行回数(直らない失敗を何度も繰り返さない)
+RETRY_MAX = {"xdeck_down": 3, "network": 2, "session": 2, "hang": 2, "other": 2}  # 種類ごとの最大再実行回数(直らない失敗を何度も繰り返さない)
 RETRY_KINDS = tuple(RETRY_MAX)  # 自動で再実行する失敗の種類(timeout・permanent・posted は再実行しない)
 
 # これらを含む失敗は、待っても直らないので再実行せず、すぐ通知する
-PERMANENT = ("ゴミ箱", "削除されました", "重複", "duplicate", "凍結", "suspend", "ロック", "locked", "認証", "ログインが", "not logged", "unauthor", "文字数", "too long")
+PERMANENT = ("ゴミ箱", "削除されました", "重複", "duplicate", "凍結", "suspend", "ロック", "locked", "認証", "ログインが", "not logged", "unauthor", "文字数", "too long", "長すぎ", "shorter")
 XDECK_DOWN = ("Connection refused", "Max retries", "ConnectionError", "403 Client Error", "Forbidden", "Failed to establish")
 SESSION = ("ct0",)  # X のセッション用クッキーが読み込まれていない(Xdeck の再起動直後など)
+HANG = ("応答なし", "返しませんでした")  # アカウントのブラウザが固まった(ページ内の処理が時間内に終わらない)
 NETWORK = ("メディアのアップロードに失敗", "ページ内でエラー", "Failed to fetch", "SecurityError", "timed out", "net::")
 
-KIND_LABEL = {"xdeck_down": "Xdeck アプリに接続できない", "network": "アカウントのブラウザの通信エラー", "session": "アカウントのログイン情報(ct0)が読み込めていない", "other": "Xdeck 側の投稿エラー",
+KIND_LABEL = {"xdeck_down": "Xdeck アプリに接続できない", "network": "アカウントのブラウザの通信エラー", "session": "アカウントのログイン情報(ct0)が読み込めていない", "hang": "アカウントのブラウザが応答しない", "other": "Xdeck 側の投稿エラー(原因不明)",
               "timeout": "Xdeck の処理が終わらない(投稿済みか不明)", "permanent": "アカウントや投稿内容の問題", "posted": "一部だけ投稿された可能性"}
 
 
@@ -34,6 +35,8 @@ def classify(err: str, timeout: bool = False, posted: bool = False) -> str:
         return "xdeck_down"
     if any(k.lower() in err.lower() for k in SESSION):
         return "session"
+    if any(k in err for k in HANG):
+        return "hang"
     if any(k.lower() in err.lower() for k in NETWORK):
         return "network"
     return "other"
