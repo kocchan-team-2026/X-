@@ -61,7 +61,11 @@ PORT_ADULT = os.environ.get("GALLERY_PORT", "8765")
 PORT_ENT = os.environ.get("GALLERY_PORT_ENT", "8766")
 PORT_FORTUNE = os.environ.get("GALLERY_PORT_URANAI", "8767")
 PORT = int(PORT_FORTUNE if FORTUNE else (PORT_ENT if ENT else PORT_ADULT))
-GALLERY_URL = f"http://localhost:{PORT}"
+# スマホなどからも開く(同じWi-Fi・Tailscale からだけ。インターネットには出さない)。1 で有効。localhost 以外では .env の GALLERY_URL に、スマホから開けるアドレスを入れる
+DASHBOARD_LAN = os.environ.get("DASHBOARD_LAN", "0") == "1"
+GALLERY_URL = os.environ.get("GALLERY_URL", "").strip().rstrip("/") or f"http://localhost:{PORT}"  # Discord の返信に載せる、ダッシュボードのアドレス
+# 古い作品ほど一括予約で選ばれにくくする: 登録(または「延長」)から、この日数で選ばれる確率が0になる(0 で無効。アダルト用ボードのみ)
+WORK_EXPIRE_DAYS = int(os.environ.get("WORK_EXPIRE_DAYS", "14"))
 
 # ---- Discord ----
 DISCORD_URL = os.environ.get("DISCORD_URL", "")  # サイドバーの「Discordを開く」の飛び先。空なら Bot が見ているサーバー/チャンネルから自動で作る

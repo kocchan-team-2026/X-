@@ -14,7 +14,7 @@ from .. import platform_utils
 from ..config import ENT, FORTUNE, POSTS_DIR, STATE_DIR, WORKS_DIR
 from ..media import copy_file_to_clipboard, edit_video, make_thumb
 from ..rewrite import rewrite_text
-from ..services.works import list_items
+from ..services.works import decay_info, list_items
 from ..storage import read_posts_log, write_json_atomic
 from .common import safe_path
 
@@ -189,6 +189,20 @@ async def api_affiliate(req):
         raise web.HTTPBadRequest(text="http(s)://から始まるURLを入れてください")
     update_work(wid, affiliate=url, affiliate_at=datetime.now().isoformat(timespec="seconds") if url else "")
     return web.json_response({"affiliate": url})
+
+
+@routes.post("/api/extend")
+async def api_extend(req):
+    """作品を「延長」する: 今日から数え直して、また約2週間かけて選ばれやすさが下がるようにする"""
+    if ENT or FORTUNE:
+        raise web.HTTPNotFound()
+    b = await req.json()
+    wid = str(b.get("work_id", ""))
+    if not wid or "/" in wid or wid.startswith("."):
+        raise web.HTTPBadRequest(text="invalid work_id")
+    now = datetime.now().isoformat(timespec="seconds")
+    update_work(wid, extended_at=now)
+    return web.json_response({"extended_at": now, **decay_info("", now)})
 
 
 @routes.post("/api/weight")

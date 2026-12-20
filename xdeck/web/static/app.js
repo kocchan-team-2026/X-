@@ -49,13 +49,14 @@ function fortuneSec(w){
 }
 const hasMedia=w=>w.posts.some(p=>p.videos.length||p.images.length);
 const noAff=w=>!IS_ENT&&!(w.affiliate||'').trim();   // アダルト用: アフィリエイトリンク未登録
-const wtOf=w=>noAff(w)?0:Math.max(0,w.weight==null?1:Number(w.weight)||0);  // 未登録は重み0(一括予約で選ばれない)
+const wtOf=w=>noAff(w)?0:Math.max(0,(w.weight==null?1:Number(w.weight)||0)*(w.decay_factor==null?1:Number(w.decay_factor)));  // 未登録は重み0(一括予約で選ばれない)
 // 一括予約でこの作品が選ばれる確率(%)=この作品の重み ÷ 動画・画像のある全作品の重みの合計。エンタメ用・メディアなしは null
 function pctOf(w){
   if(IS_ENT||IS_FORTUNE||!hasMedia(w))return null;
   const tot=works.filter(hasMedia).reduce((n,x)=>n+wtOf(x),0);
   return tot>0?wtOf(w)/tot*100:0;
 }
+function decayText(w){const d=Number(w.days_left);return d<=0?'⏳ 期限切れ: 一括予約で選ばれません(確率0%)。続けるなら「延長」':`⏳ あと${Math.ceil(d)}日で選ばれなくなります(日がたつほど選ばれにくくなります)`;}
 const NOAFF_MSG='アフィリエイトリンクが未登録のため、一括予約では投稿されません(確率0%)。作品を開いてリンクを保存すると対象になります';
 const fmtPct=v=>(v>=10||v===0?Math.round(v):Math.round(v*10)/10)+'%';
 function render(){
@@ -134,6 +135,7 @@ async function drawDrawer(w){
       ${IS_ENT||IS_FORTUNE?'':`<section class="sec"><h3>選ばれやすさ(一括予約のランダム選択)</h3>
         <div class="affrow"><input id="wt" type="number" min="0" max="10" step="0.5" value="${w.weight==null?1:w.weight}" style="max-width:110px" aria-label="選ばれやすさ">
           <button class="btn primary" id="wtsave">保存</button></div>
+        ${w.days_left==null?'':`<div class="affrow" style="margin-top:8px"><span class="note" id="declife" style="margin:0">${decayText(w)}</span><button class="btn" id="wtextend">延長</button></div>`}
         <div class="note" id="wtnote">${noAff(w)?'⚠ '+NOAFF_MSG+'。':''}標準=1 / 2にすると標準の2倍選ばれやすい / 0.5で半分 / 0で自動選択から外す(0〜10)。作品ごとの確率は「この作品の重み ÷ 全作品の重みの合計」です。</div></section>`}
       ${IS_FORTUNE?'':`<section class="sec"><h3>作品URL</h3>${w.urls.length?w.urls.map(u=>`<div class="urlrow"><span class="site ${u.site}">${u.site}</span>
         <a href="${esc(u.url)}" target="_blank" rel="noopener">${esc(u.url)}</a>
@@ -189,6 +191,14 @@ async function drawDrawer(w){
       }catch(e){toast('保存に失敗: '+e.message,true);}
     };
     $('#wtsave').onclick=wsave;
+    const ext=$('#wtextend');
+    if(ext)ext.onclick=async()=>{
+      try{
+        const r=await api('/api/extend',{method:'POST',body:JSON.stringify({work_id:w.work_id})});
+        Object.assign(w,{extended_at:r.extended_at,decay_factor:r.decay_factor,days_left:r.days_left});render();
+        $('#declife').textContent=decayText(w);toast('延長しました ✓(今日から数え直します)');
+      }catch(e){toast('延長に失敗: '+e.message,true);}
+    };
     wt.addEventListener('keydown',e=>{if(e.key==='Enter')wsave();});
   }
   const aff=$('#aff');

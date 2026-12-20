@@ -75,12 +75,13 @@ EDIT_LOCKS: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
 def work_weight(w: dict) -> float:
-    """作品の選ばれやすさ(0=自動選択から外す / 1=標準 / 2=2倍選ばれやすい …)。
+    """作品の選ばれやすさ(0=自動選択から外す / 1=標準 / 2=2倍選ばれやすい …)。登録(または延長)からの日数で、直線的に下がり、WORK_EXPIRE_DAYS 日で0になる。
     アダルト用は、アフィリエイトリンク未登録の作品は設定にかかわらず 0(自動選択しない)"""
     if not ENT and not (w.get("affiliate") or "").strip():
         return 0.0
     try:
-        return max(0.0, min(10.0, float(w.get("weight", 1))))
+        base = max(0.0, min(10.0, float(w.get("weight", 1))))
+        return base * float(w.get("decay_factor", 1))  # 古い作品ほど小さくなる(登録から約2週間で0。「延長」でやり直し)
     except (TypeError, ValueError):
         return 1.0
 

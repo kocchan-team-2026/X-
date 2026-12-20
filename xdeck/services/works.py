@@ -2,13 +2,13 @@
 import json
 import re
 import shutil
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
 
-from ..config import ANY_URL_RE, FORTUNE, POSTS_DIR, WORK_SITES, WORKS_DIR
+from ..config import ANY_URL_RE, ENT, FORTUNE, POSTS_DIR, STATE_DIR, WORK_EXPIRE_DAYS, WORK_SITES, WORKS_DIR
 from ..media import download
 from ..storage import load_sched, write_json_atomic
 
@@ -108,6 +108,43 @@ def save_tweet(user: str, tweet_id: str, work_id: str, src: dict | None = None) 
     return folder, videos, tw
 
 
+_DECAY_START: datetime | None = None
+
+
+def decay_start() -> datetime:
+    """「古い作品ほど選ばれにくくする」機能を使い始めた日時。最初に呼ばれた時に記録する。
+    すでにある古い作品がいきなり全部0%にならないよう、減り始めの基準を、これより前にはさかのぼらせない"""
+    global _DECAY_START
+    if _DECAY_START is None:
+        f = STATE_DIR / "_decay_start.json"
+        try:
+            _DECAY_START = datetime.fromisoformat(json.loads(f.read_text(encoding="utf-8"))["at"])
+        except Exception:  # noqa: BLE001
+            _DECAY_START = datetime.now().replace(microsecond=0)
+            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            write_json_atomic(f, {"at": _DECAY_START.isoformat()})
+    return _DECAY_START
+
+
+def decay_info(created_at: str, extended_at: str = "", now: datetime | None = None) -> dict:
+    """作品の、登録日(または「延長」した日)からの経過に応じた選ばれやすさの係数。
+    基準日 = 登録日・延長日・機能の開始日のうち一番新しいもの。そこから WORK_EXPIRE_DAYS 日かけて 1 → 0 に直線で下がる。
+    返り値: {"decay_factor": 0〜1, "days_left": 残り日数(小数), "expire_days": 日数}。無効(0日)なら係数は常に1"""
+    if WORK_EXPIRE_DAYS <= 0:
+        return {"decay_factor": 1.0, "days_left": None, "expire_days": 0}
+    now = now or datetime.now()
+    bases = [decay_start()]
+    for s in (created_at, extended_at):
+        try:
+            if s:
+                bases.append(datetime.fromisoformat(s))
+        except ValueError:
+            pass
+    age_days = max(0.0, (now - max(bases)).total_seconds() / 86400)
+    left = max(0.0, WORK_EXPIRE_DAYS - age_days)
+    return {"decay_factor": round(left / WORK_EXPIRE_DAYS, 4), "days_left": round(left, 1), "expire_days": WORK_EXPIRE_DAYS}
+
+
 def list_items():
     """保存済みの投稿を、Discord スレッド(作品)ごとにまとめて返す。新しい作品が先頭。"""
     works: dict[str, dict] = {}
@@ -152,6 +189,8 @@ def list_items():
             meta_w = json.loads(f.read_text(encoding="utf-8"))
             w["affiliate"] = meta_w.get("affiliate", "")
             w["weight"] = meta_w.get("weight", 1)
+            if meta_w.get("extended_at"):
+                w["extended_at"] = meta_w["extended_at"]  # 「延長」を押した日時(ここから数え直す)
             if meta_w.get("followup_text"):
                 w["followup_text"] = meta_w["followup_text"]
             if meta_w.get("thread"):
@@ -168,6 +207,8 @@ def list_items():
         times = [p["saved_at"] for p in w["posts"]] + [u.get("added_at", "") for u in w["urls"]]
         times = [t for t in times if t]
         w["created_at"], w["updated_at"] = (min(times), max(times)) if times else ("", "")
+        if not ENT and not FORTUNE:  # アダルト用: 古い作品ほど一括予約で選ばれにくい
+            w.update(decay_info(w["created_at"], w.get("extended_at", "")))
     if FORTUNE:  # 占い用: 予約・投稿の状況(予約済み/投稿済み/失敗)を作品ごとに付ける
         by_work: dict[str, list[dict]] = {}
         for x in load_sched():
