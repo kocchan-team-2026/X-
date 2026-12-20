@@ -8,10 +8,17 @@ async function copyTo(url,label){try{const r=await fetch(url,{method:'POST'});if
 /* ================= 一覧 ================= */
 let works=[], query='', openId=null, openSig='';
 $('#refprof').onclick=e=>refreshProfiles(e.currentTarget);
-function applySide(c){const t=$('#sidetg');$('#app').classList.toggle('collapsed',c);t.textContent=c?'▶':'◀';
+const MOB=matchMedia('(max-width:720px)');  // スマホ幅: サイドバーは「畳む」ではなく、☰ で出し入れする
+function applySide(c){c=c&&!MOB.matches;const t=$('#sidetg');$('#app').classList.toggle('collapsed',c);t.textContent=c?'▶':'◀';
   t.title=t.ariaLabel=c?'サイドバーを開く':'サイドバーを畳む';}
 {let sv=null;try{sv=localStorage.getItem('sideCollapsed');}catch{}applySide(sv==null?innerWidth<1000:sv==='1');}
-$('#sidetg').onclick=()=>{const c=!$('#app').classList.contains('collapsed');applySide(c);try{localStorage.setItem('sideCollapsed',c?'1':'0');}catch{}};
+const closeMenu=()=>{$('#app').classList.remove('menu');$('#menubtn').setAttribute('aria-expanded','false');};
+$('#menubtn').onclick=()=>{const o=$('#app').classList.toggle('menu');$('#menubtn').setAttribute('aria-expanded',o?'true':'false');};
+$('#app').addEventListener('click',e=>{if(e.target===$('#app')||(e.target.closest&&e.target.closest('.side .nav,.side .boards a')))closeMenu();});
+MOB.addEventListener('change',()=>{closeMenu();let sv=null;try{sv=localStorage.getItem('sideCollapsed');}catch{}applySide(sv==null?innerWidth<1000:sv==='1');});
+// ボード切り替えのリンクは、いま開いているアドレス(localhost・Tailscale のIPなど)のまま、ポートだけ変える
+document.querySelectorAll('.boards a').forEach(a=>{const m=/^http:\/\/localhost:(\d+)\//.exec(a.getAttribute('href')||'');if(m)a.href=`${location.protocol}//${location.hostname}:${m[1]}/`;});
+$('#sidetg').onclick=()=>{if(MOB.matches){closeMenu();return;}const c=!$('#app').classList.contains('collapsed');applySide(c);try{localStorage.setItem('sideCollapsed',c?'1':'0');}catch{}};
 // Discordを開くボタン(Bot の接続が終わるまで、数秒おいて何度か確認する)
 (function discordLink(n){api('/api/discord').then(r=>{if(r.url){const a=$('#discordbtn');a.href=r.url;a.hidden=false;}else if(n<8)setTimeout(()=>discordLink(n+1),2500);}).catch(()=>{});})(0);
 api('/api/profiles').then(p=>setSync(p.length)).catch(()=>{$('#syncmeta').textContent='アカウント未取得';});
