@@ -6,7 +6,7 @@ import time
 from datetime import date, datetime
 
 from .. import platform_utils
-from ..api_client import api, stop_browser
+from ..api_client import api, screen_name_of, stop_browser
 from ..config import BOARD_NAME, CHANNEL_IDS, ENT, FORTUNE, GALLERY_URL, NOTIFY_CHANNEL_ID, STATE_DIR
 from ..storage import load_sched, write_json_atomic
 from . import discord_link, status
@@ -148,24 +148,32 @@ def _nload() -> dict:
         return {}
 
 
+async def account_label(pid: str, name: str) -> str:
+    """通知に出すアカウント名: 「プロフィール名 (@ユーザーID)」。ユーザーIDが取れなければ、プロフィール名だけ"""
+    sn = await asyncio.to_thread(screen_name_of, pid)
+    return f"{name} (@{sn})" if sn and sn.lower() != name.lower() else name  # 名前がIDと同じなら、重ねて出さない
+
+
 async def notify_giveup(failures: list[tuple[str, str, str]], skip: set[str] | None = None) -> None:
     """再実行をあきらめた失敗を、短く1回だけ通知する。同じアカウントは、その日のうち2回目以降は通知しない
     (一日の終わりの「要確認」にはまとまる)。skip=別の通知で知らせ済みのアカウント名"""
     today = date.today().isoformat()
     st = _nload()
     told = set(st.get("told", [])) if st.get("told_date") == today else set()
-    lines: dict[str, str] = {}
-    for _pid, name, kind in failures:
-        if name in told or (skip and name in skip) or name in lines:
+    cause: dict[str, str] = {}   # アカウントID → 原因の文
+    pname: dict[str, str] = {}
+    for pid, name, kind in failures:
+        if pid in told or (skip and pid in skip) or pid in cause:  # 同じ名前のアカウントが2つあっても、IDで区別する
             continue
-        lines[name] = CAUSE_BY_KIND.get(kind, "")
+        cause[pid], pname[pid] = CAUSE_BY_KIND.get(kind, ""), name
+    lines = {await account_label(pid, pname[pid]): c for pid, c in cause.items()}
     if not lines:
         return
     plain = [n for n, c in lines.items() if not c]
     special = [f"・{n}({c})" for n, c in lines.items() if c]
     text = "⚠️ 投稿できませんでした\n" + "\n".join([f"・{n}" for n in plain] + ([f"→ {CAUSE_DEFAULT}"] if plain else []) + special)
     await notify(text)
-    st.update(told_date=today, told=sorted(told | set(lines)))
+    st.update(told_date=today, told=sorted(told | set(cause)))
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     write_json_atomic(_NOTIFY_FILE, st)
 
@@ -173,13 +181,13 @@ async def notify_giveup(failures: list[tuple[str, str, str]], skip: set[str] | N
 SUMMARY_HOUR = 23  # この時刻を過ぎたら、その日の「要確認」を1回だけ通知する
 
 
-def failed_names_today(today: str) -> list[str]:
-    """今日、最終的に投稿できなかった(失敗・見送り)予約のアカウント名。再実行で成功したものは含まない"""
-    names: dict[str, None] = {}
+def failed_names_today(today: str) -> list[tuple[str, str]]:
+    """今日、最終的に投稿できなかった(失敗・見送り)予約の (アカウントID, プロフィール名)。再実行で成功したものは含まない"""
+    found: dict[str, str] = {}
     for x in load_sched():
         if x.get("status") in ("failed", "missed") and (x.get("finished") or x.get("at") or "")[:10] == today:
-            names[x.get("profile_name") or x.get("profile_id", "")[:6]] = None
-    return list(names)
+            found.setdefault(x.get("profile_id", ""), x.get("profile_name") or x.get("profile_id", "")[:6])
+    return list(found.items())
 
 
 async def daily_summary_loop() -> None:
@@ -192,10 +200,11 @@ async def daily_summary_loop() -> None:
             st = _nload()
             if now.hour < SUMMARY_HOUR or st.get("summary_date") == today:
                 continue
-            names = failed_names_today(today)
-            if names:
-                await notify("📋 要確認(今日うまく投稿できなかったアカウント)\n" + "\n".join(f"・{n}" for n in names[:30])
-                             + (f"\n…ほか{len(names) - 30}件" if len(names) > 30 else ""))  # 送れなければ、Discord がつながったときに送り直される
+            found = failed_names_today(today)
+            names = [await account_label(pid, n) for pid, n in found[:30]]
+            if found:
+                await notify("📋 要確認(今日うまく投稿できなかったアカウント)\n" + "\n".join(f"・{n}" for n in names)
+                             + (f"\n…ほか{len(found) - 30}件" if len(found) > 30 else ""))  # 送れなければ、Discord がつながったときに送り直される
             st["summary_date"] = today
             write_json_atomic(_NOTIFY_FILE, st)
         except Exception as e:  # noqa: BLE001

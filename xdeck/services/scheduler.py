@@ -189,7 +189,7 @@ async def run_due_posts() -> None:
         if status == "done":
             shutil.rmtree(STATE_DIR / "_sched" / x["id"], ignore_errors=True)
     if failures:
-        await recovery.notify_giveup(failures, skip={f[1] for f in failures if any(f[1] in hm for hm in health_msgs)})  # 「定常予約から外した」と知らせ済みのアカウントは重ねて通知しない
+        await recovery.notify_giveup(failures, skip={f[0] for f in failures if any(f[1] in hm for hm in health_msgs)})  # 「定常予約から外した」と知らせ済みのアカウントは重ねて通知しない
     for m in health_msgs:
         await recovery.notify(m)
 

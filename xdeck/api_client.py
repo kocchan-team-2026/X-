@@ -21,6 +21,27 @@ def get_profiles() -> list[dict]:
     return [{"id": x["profile_id"], "name": x["name"], "group": gname.get(x["group_id"], "")} for x in prof]
 
 
+_SCREEN: dict[str, str] = {}
+
+
+def screen_name_of(profile_id: str) -> str:
+    """アカウントの X のユーザーID(@の後ろ)。取れなければ空文字(例外は出さない)。
+    通知のためだけの問い合わせなので、api() を通さない(アカウントのブラウザを開いたと記録しない)"""
+    if not profile_id:
+        return ""
+    if profile_id in _SCREEN:
+        return _SCREEN[profile_id]
+    try:
+        r = requests.get(f"{XDECK_URL}/x/get", params={"profile_id": profile_id}, headers={"X-Api-Token": XDECK_TOKEN}, timeout=5)
+        r.raise_for_status()
+        sn = str((((r.json().get("data") or {}).get("profile")) or {}).get("screenName") or "").lstrip("@").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+    if sn:
+        _SCREEN[profile_id] = sn
+    return sn
+
+
 def register_imp_alert(url: str) -> bool:
     """投稿を Xdeck のインプ達成通知に登録する(失敗しても投稿には影響させない)"""
     try:
