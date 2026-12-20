@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from ..api_client import JobTimeout, api, job_error, stop_browser, wait_job
+from ..api_client import JobTimeout, api, job_error, stop_browser, wait_job, res_error
 from ..config import (ENT, FORTUNE, FOLLOWUP_TEXT_URANAI, FOLLOWUP_MAX_TRIES, IMP_TARGET, LIKE_CHECK_MIN, LIKE_TARGET, LIKE_WINDOW_H, FOLLOWUP_TEXT, FOLLOWUP_TEXT_ENT, FOLLOWUP_WINDOW_H,
                       ADULT_STATE_DIR, RECOMMEND_N, STATE_DIR)
 from ..storage import append_posts_log, read_posts_log, write_json_atomic
@@ -75,7 +75,7 @@ async def post_followup(profile_id: str, tweet_id: str, text: str) -> str:
                       "profile_id": profile_id, "reply_to": tweet_id, "text": text})
     res = await asyncio.to_thread(api, "POST", "x/bulk", json=payload, timeout=300)
     if res.get("code") != 0:
-        raise RuntimeError(res.get("msg") or str(res))
+        raise RuntimeError(res_error(res))
     jid = (res.get("data") or {}).get("job_id")
     job = await wait_job(jid)
     if job.get("failed", 0) > 0 or str(job.get("state")).lower() in ("failed", "error"):

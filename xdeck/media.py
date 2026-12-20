@@ -9,7 +9,7 @@ from . import platform_utils
 
 def video_duration(path: Path) -> float:
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
-                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=60)
     return float(r.stdout.strip())
 
 
@@ -29,7 +29,7 @@ def edit_video(src: Path, dest: Path, crop: float, brightness: float, contrast: 
             trim = ["-ss", f"{head:.3f}", "-t", f"{dur - head - tail:.3f}"]
     cmd = ["ffmpeg", "-y", "-i", str(src), *trim, "-vf", vf, "-c:v", "libx264", "-crf", "18", "-preset", "medium",
            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dest)]
-    res = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=600)
     if res.returncode != 0:
         raise RuntimeError(res.stderr.strip().splitlines()[-1] if res.stderr else "ffmpeg failed")
 

@@ -11,7 +11,7 @@ from datetime import datetime
 
 import requests
 
-from ..api_client import api, get_profiles, wait_job, job_error
+from ..api_client import api, get_profiles, wait_job, job_error, res_error
 from ..config import DM_CHECK_MIN, DM_FIRST_DAILY, DM_FIRST_MIN, DM_FIRST_WINDOW_H, DM_GROUPS, STATE_DIR
 from ..storage import write_json_atomic
 
@@ -113,7 +113,7 @@ async def _run_like_dm(profile_id: str, tweet_id: str, text: str, limit: int, al
         payload.update(dryRun=True, dry_run=True)  # どちらの名前で効いても送らないよう、両方付ける
     res = await asyncio.to_thread(api, "POST", "x/bulk", json=payload, timeout=120)
     if res.get("code") != 0:
-        raise RuntimeError(res.get("msg") or str(res))
+        raise RuntimeError(res_error(res))
     job = await wait_job(res["data"]["job_id"])
     failed = job.get("failed", 0) > 0 or str(job.get("state")).lower() in ("failed", "error")
     if failed:

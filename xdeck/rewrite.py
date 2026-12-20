@@ -37,7 +37,7 @@ def rewrite_text(text: str, urls: list[str] | None = None) -> list[str]:
         + "\n\n出力は、3つの文字列からなるJSON配列のみ。説明や前置きは一切書かない。\n"
         f"【元の文】\n{body}\n"
     )
-    res = subprocess.run(["claude", "-p", prompt, "--tools", ""], capture_output=True, text=True,
+    res = subprocess.run(["claude", "-p", prompt, "--tools", ""], capture_output=True, text=True, encoding="utf-8", errors="replace",
                          stdin=subprocess.DEVNULL, timeout=180, cwd=str(STATE_DIR))
     out = res.stdout.strip()
     if res.returncode != 0 or not out:

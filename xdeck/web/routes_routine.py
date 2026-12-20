@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 from aiohttp import web
 
-from ..services import routine as R
+from ..services import account_health, routine as R
 
 routes = web.RouteTableDef()
 DAYS = 7
@@ -59,7 +59,18 @@ async def api_routine(_):
             slots.append({"id": s["id"], "start": st, "end": en, "skip": skip, "changed": changed, "state": state,
                           "run": run})
         days.append({"date": day, "wd": "月火水木金土日"[d.weekday()], "slots": slots})
-    return web.json_response({"enabled": cfg["enabled"], "lead_min": R.LEAD_MIN, "slots": cfg["slots"], "days": days})
+    return web.json_response({"enabled": cfg["enabled"], "lead_min": R.LEAD_MIN, "slots": cfg["slots"], "days": days,
+                              "health": account_health.summary(), "fail_limit": account_health.FAIL_LIMIT,
+                              "retry_hours": account_health.RETRY_HOURS})
+
+
+@routes.post("/api/routine/restore")
+async def api_routine_restore(req):
+    """失敗が続いて外したアカウントを、定常予約に戻す"""
+    b = await req.json()
+    if not account_health.restore(str(b.get("profile_id", ""))):
+        raise web.HTTPBadRequest(text="アカウントが見つかりません")
+    return web.json_response({"ok": True})
 
 
 @routes.put("/api/routine/config")

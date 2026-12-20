@@ -745,11 +745,19 @@ function drawRout(){
         <div class="main">${badge(st[0],esc(st[1]))}${detail}
         ${ed?`<div class="row" style="margin-top:8px;gap:6px">${rsel('ds',x.start)} 〜 ${rsel('de',x.end,true)}<button class="btn primary sm" data-dsave="${key}">この日だけ変更</button><button class="btn sm" data-dcancel>やめる</button></div>`:''}</div>
         <div class="row" style="flex-direction:column;gap:6px">${!ed&&x.state!=='running'&&x.state!=='off'?`<button class="btn sm" data-dedit="${key}">時間を変える</button>`:''}${!ed&&x.state==='skip'?`<button class="btn sm" data-dclear="${key}">休みをやめる</button>`:''}${!ed&&['plan','done','error'].includes(x.state)?`<button class="btn sm" data-dskip="${key}">この日は休む</button>`:''}${!ed&&x.changed&&!x.skip?`<button class="btn sm" data-dclear="${key}">基本に戻す</button>`:''}${['done','error'].includes(x.state)?`<button class="btn sm danger" data-drebuild="${key}">作り直す</button>`:''}</div></div>`;}).join('')}</div>`).join('');
+    const H=D.health||[];
+    const health=H.length?`<div class="field"><div class="l">投稿の失敗が続いているアカウント</div>${H.map(h=>`<div class="srow" style="align-items:flex-start"><div class="when" style="min-width:150px"><b>${esc(h.name||h.id.slice(0,8))}</b></div>
+        <div class="main">${h.excluded?badge('err',h.permanent?'除外中(凍結・ロック)':'除外中'):badge('wait',`連続失敗 ${h.fails}/${D.fail_limit}`)}
+        <div class="note" style="margin:2px 0 0;color:var(--warn)">${esc((h.last_error||'').slice(0,160))}</div>
+        <div class="note" style="margin:2px 0 0">${h.excluded?`${esc(h.excluded.slice(5,16).replace('T',' '))}に除外${h.permanent?'':`(${D.retry_hours}時間ごとに1回試し、成功すれば戻ります)`}`:`最後の失敗: ${esc((h.last_fail||'').slice(5,16).replace('T',' '))}`}</div></div>
+        ${h.excluded?`<button class="btn sm" data-hrestore="${esc(h.id)}">戻す</button>`:''}</div>`).join('')}
+        <div class="note">予約投稿が${D.fail_limit}回続けて失敗した(自動再実行のあと)アカウントや、凍結・ロックされたアカウントは、定常予約の対象から外し、Discord に通知します。</div></div>`:'';
     body=`<div class="row" style="justify-content:space-between;margin-bottom:12px"><label class="row" style="gap:8px;font-size:15px"><input type="checkbox" id="rtmaster" ${D.enabled?'checked':''}><b>定常予約を有効にする</b></label>
         <span class="note" style="margin:0">${D.enabled?'ON: 各時間帯の'+D.lead_min+'分前に自動で予約を作ります':'OFF: 何も自動予約しません'}</span></div>
       <div class="field"><div class="l">基本の時間帯(毎日)</div>${base}
         <button class="btn primary" id="rtsave">基本の時間帯を保存</button>
         <div class="note">各アカウント1日1回、時間帯の中のランダムな時刻に予約します(作品選び・リライト・動画加工は一括予約と同じ)。${IS_ENT?'':'午後は、開始時刻にその日の朝の投稿のimpを取得して、しきい値以下のアカウントだけ予約します(その日まだ投稿していないアカウントは対象)。'}保存すると、まだ予約を作っていない日に反映されます。</div></div>
+      ${health}
       <div class="field"><div class="l">今後7日間(日ごとの変更)</div>${days}
         <div class="note">予約済みの時間帯を変更・休みにすると、待機中の予約を取り消して作り直します(投稿済みのものは残ります)。個別の取り消しは「予約履歴」から。</div></div>`;
   }
@@ -760,6 +768,7 @@ function drawRout(){
   $('#rtmaster').onchange=e=>routCall('PUT','/api/routine/config',{enabled:e.target.checked},()=>e.target.checked?'定常予約をONにしました':'定常予約をOFFにしました');
   $('#rtsave').onclick=()=>routCall('PUT','/api/routine/config',{slots:D.slots.map(s=>({id:s.id,start:$('#rs-'+s.id).value,end:$('#re-'+s.id).value,enabled:pn.querySelector(`[data-en="${s.id}"]`).checked,...(s.mode==='imp_below'?{imp_max:+$('#ri-'+s.id).value}:{})}))},()=>'保存しました ✓');
   const split=k=>({date:k.slice(0,10),slot:k.slice(11)});
+  pn.querySelectorAll('[data-hrestore]').forEach(b=>b.onclick=()=>routCall('POST','/api/routine/restore',{profile_id:b.dataset.hrestore},()=>'定常予約に戻しました ✓'));
   pn.querySelectorAll('[data-dedit]').forEach(b=>b.onclick=()=>{R.edit=b.dataset.dedit;drawRout();});
   pn.querySelectorAll('[data-dcancel]').forEach(b=>b.onclick=()=>{R.edit=null;drawRout();});
   pn.querySelectorAll('[data-dsave]').forEach(b=>b.onclick=()=>routCall('PUT','/api/routine/day',{...split(b.dataset.dsave),start:$('#ds').value,end:$('#de').value},r=>r.cancelled?`変更しました(待機中の${r.cancelled}件を取り消して作り直します)`:'この日だけ変更しました ✓'));
@@ -776,7 +785,7 @@ $('#bulkbtn').onclick=openBulk;
 $('#bulkpanel').addEventListener('click',e=>{if(e.target.id==='bulkpanel')closeBulk();});
 function myfansPost(w){for(const u of w.urls||[]){const m=/^https:\/\/myfans\.jp\/posts\/([0-9a-f-]{36})/i.exec(u.url);if(m)return `https://myfans.jp/posts/${m[1]}`;}return '';}
 let SCHED=[];
-const SLBL={pending:['wait','🕒 待機中(時刻になると投稿)'],running:['busy','投稿中'],done:['ok','投稿済み'],failed:['err','失敗'],missed:['err','見送り(時刻に停止中)']};
+const SLBL={pending:['wait','🕒 待機中(時刻になると投稿)'],running:['busy','投稿中'],done:['ok','投稿済み'],failed:['err','失敗'],missed:['err','見送り']};
 async function refreshSchedCount(){
   try{SCHED=await api('/api/schedule');}catch(e){return;}
   const n=SCHED.filter(x=>x.status==='pending'||x.status==='running').length;
