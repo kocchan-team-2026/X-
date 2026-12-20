@@ -62,10 +62,9 @@ def record(pid: str, name: str, ok: bool, kind: str = "", err: str = "") -> str 
             h["permanent"] = dead
             h.pop("trial", None)
             if first or dead:
-                how = ("凍結・ロックのため" if dead else f"{h['fails']}回続けて失敗したため")
-                back = ("確認してからボードの「定常予約」画面で戻してください" if dead
-                        else f"{RETRY_HOURS}時間後に1回だけ試し、成功すれば戻します")
-                msg = f"🚫 {name} を定常予約から外しました({how})。\n原因: {err[:200]}\n{back}"
+                why = "凍結・ロックの可能性" if dead else "失敗が続いたため。多くはボット認証か凍結"
+                back = "確認して「定常予約」画面で戻してください" if dead else f"{RETRY_HOURS}時間後に1回試します"
+                msg = f"🚫 {name} を定常予約から外しました({why})\n{back}"
     d[pid] = h
     _save(d)
     return msg

@@ -3,9 +3,12 @@ import asyncio
 import subprocess
 import time
 
+from datetime import date, datetime
+
 from .. import platform_utils
 from ..api_client import api, stop_browser
-from ..config import BOARD_NAME, CHANNEL_IDS, ENT, FORTUNE, GALLERY_URL, NOTIFY_CHANNEL_ID
+from ..config import BOARD_NAME, CHANNEL_IDS, ENT, FORTUNE, GALLERY_URL, NOTIFY_CHANNEL_ID, STATE_DIR
+from ..storage import load_sched, write_json_atomic
 from . import discord_link, status
 
 RETRY_DELAYS_MIN = [2, 10, 30]  # 失敗してから、1回目・2回目・3回目の再実行までの間隔(分)
@@ -123,6 +126,80 @@ async def notify(text: str) -> bool:
     del _PENDING[:-20]
     await asyncio.to_thread(_mac_notify, text)
     return False
+
+
+# ---- 投稿できなかったときの通知(iPhone の通知で一目で分かる短い文) ----
+CAUSE_DEFAULT = "多くはボット認証のページに飛ばされているか、凍結です"
+CAUSE_BY_KIND = {  # 種類ごとに、原因が分かっているときだけ、別の短い文にする
+    "xdeck_down": "Xdeck が止まっている可能性",
+    "timeout": "投稿済みか不明。X で確認してください",
+    "posted": "投稿済みの可能性。X で確認してください",
+    "missed": "予約の時刻にボードが止まっていたため見送り",
+    "thread": "本文は投稿済み。続きのリプだけ失敗",
+}
+_NOTIFY_FILE = STATE_DIR / "_notify.json"
+
+
+def _nload() -> dict:
+    try:
+        import json
+        return json.loads(_NOTIFY_FILE.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+async def notify_giveup(failures: list[tuple[str, str, str]], skip: set[str] | None = None) -> None:
+    """再実行をあきらめた失敗を、短く1回だけ通知する。同じアカウントは、その日のうち2回目以降は通知しない
+    (一日の終わりの「要確認」にはまとまる)。skip=別の通知で知らせ済みのアカウント名"""
+    today = date.today().isoformat()
+    st = _nload()
+    told = set(st.get("told", [])) if st.get("told_date") == today else set()
+    lines: dict[str, str] = {}
+    for _pid, name, kind in failures:
+        if name in told or (skip and name in skip) or name in lines:
+            continue
+        lines[name] = CAUSE_BY_KIND.get(kind, "")
+    if not lines:
+        return
+    plain = [n for n, c in lines.items() if not c]
+    special = [f"・{n}({c})" for n, c in lines.items() if c]
+    text = "⚠️ 投稿できませんでした\n" + "\n".join([f"・{n}" for n in plain] + ([f"→ {CAUSE_DEFAULT}"] if plain else []) + special)
+    await notify(text)
+    st.update(told_date=today, told=sorted(told | set(lines)))
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(_NOTIFY_FILE, st)
+
+
+SUMMARY_HOUR = 23  # この時刻を過ぎたら、その日の「要確認」を1回だけ通知する
+
+
+def failed_names_today(today: str) -> list[str]:
+    """今日、最終的に投稿できなかった(失敗・見送り)予約のアカウント名。再実行で成功したものは含まない"""
+    names: dict[str, None] = {}
+    for x in load_sched():
+        if x.get("status") in ("failed", "missed") and (x.get("finished") or x.get("at") or "")[:10] == today:
+            names[x.get("profile_name") or x.get("profile_id", "")[:6]] = None
+    return list(names)
+
+
+async def daily_summary_loop() -> None:
+    """1日の終わりに「要確認」: その日うまく投稿できなかったアカウント名の一覧(なければ何も送らない)"""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            now = datetime.now()
+            today = now.date().isoformat()
+            st = _nload()
+            if now.hour < SUMMARY_HOUR or st.get("summary_date") == today:
+                continue
+            names = failed_names_today(today)
+            if names:
+                await notify("📋 要確認(今日うまく投稿できなかったアカウント)\n" + "\n".join(f"・{n}" for n in names[:30])
+                             + (f"\n…ほか{len(names) - 30}件" if len(names) > 30 else ""))  # 送れなければ、Discord がつながったときに送り直される
+            st["summary_date"] = today
+            write_json_atomic(_NOTIFY_FILE, st)
+        except Exception as e:  # noqa: BLE001
+            print("daily summary error:", e)
 
 
 async def flush_pending() -> None:

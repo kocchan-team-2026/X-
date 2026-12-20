@@ -120,11 +120,11 @@ async def run_due_posts() -> None:
                 x["status"] = "running"
         if due:
             save_sched(items)
-    failures: list[str] = []  # 自動再実行でも投稿できなかったもの(まとめて Discord に通知)
+    failures: list[tuple[str, str, str]] = []  # (アカウントID, アカウント名, 種類): 自動再実行でもあきらめたもの。まとめて短く通知する
     health_msgs: list[str] = []  # アカウントを定常予約から外した/戻した知らせ
     missed = [d for d in due if d["status"] == "missed" and not d.get("error")]  # 外したアカウントの見送りは、外したときに通知済み
     if missed:
-        failures += [f"・{d['profile_name']} {d['at'][5:16].replace('T', ' ')} 「{d['text'][:25]}」 → 予約時刻に停止していたため見送り" for d in missed]
+        failures += [(d["profile_id"], d["profile_name"], "missed") for d in missed]
     for x in [d for d in due if d["status"] == "running"]:
         result: dict = {}
         job: dict = {}
@@ -153,7 +153,7 @@ async def run_due_posts() -> None:
                         prev = await post_followup(x["profile_id"], prev, part) or prev
                 except Exception as e2:  # noqa: BLE001
                     result["thread_error"] = str(e2)[:200]
-                    failures.append(f"・{x['profile_name']} 「{x['text'][:25]}」 本文は投稿できましたが、続きのリプで失敗: {str(e2)[:120]}")
+                    failures.append((x["profile_id"], x["profile_name"], "thread"))
         except Exception as e:  # noqa: BLE001
             status, err = "failed", str(e)[:300]
             result["error"] = err
@@ -172,8 +172,7 @@ async def run_due_posts() -> None:
                 print(f"scheduler: {x['profile_name']} {kind}({err[:40]}) → {did}。{wait}分後にやり直します({n + 1}/{recovery.RETRY_MAX[kind]})")
             else:
                 result["error_kind"] = kind
-                tried = f"(自動再実行{n}回: " + " / ".join(log) + ")" if n else ""
-                failures.append(f"・{x['profile_name']} {x['at'][5:16].replace('T', ' ')} 「{x['text'][:25]}」\n  原因: {recovery.KIND_LABEL[kind]} — {err[:200]}{tried}")
+                failures.append((x["profile_id"], x["profile_name"], kind))  # 再実行を使い切った/再実行しない失敗だけ。再実行中は通知しない
                 hmsg = account_health.record(x["profile_id"], x["profile_name"], False, kind, err)
                 if hmsg:
                     health_msgs.append(hmsg)
@@ -190,8 +189,7 @@ async def run_due_posts() -> None:
         if status == "done":
             shutil.rmtree(STATE_DIR / "_sched" / x["id"], ignore_errors=True)
     if failures:
-        head = f"⚠️ 予約投稿を出せませんでした({len(failures)}件)。ボードの「予約履歴」で確認してください\n"
-        await recovery.notify(head + "\n".join(failures[:8]) + (f"\n…ほか{len(failures) - 8}件" if len(failures) > 8 else ""))
+        await recovery.notify_giveup(failures, skip={f[1] for f in failures if any(f[1] in hm for hm in health_msgs)})  # 「定常予約から外した」と知らせ済みのアカウントは重ねて通知しない
     for m in health_msgs:
         await recovery.notify(m)
 

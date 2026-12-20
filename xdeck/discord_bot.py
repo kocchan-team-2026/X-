@@ -29,6 +29,7 @@ class Bot(discord.Client):
         self.browser_task = asyncio.create_task(browsers.sweep_loop())  # 使い終わったアカウントのブラウザを閉じる
         self.sched_task = asyncio.create_task(scheduler_loop())
         self.watchdog_task = asyncio.create_task(recovery.watchdog_loop())
+        self.summary_task = asyncio.create_task(recovery.daily_summary_loop())
         self.routine_task = asyncio.create_task(routine_loop())
         if FOLLOWUP_ON:
             self.followup_task = asyncio.create_task(followup_loop())
