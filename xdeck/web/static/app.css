@@ -204,6 +204,17 @@ details summary{cursor:pointer;color:var(--muted)}
 .pill.plan.done{background:#1c6b45;color:#fff}
 .pill.plan.failed,.pill.plan.missed{background:#8a2230;color:#fff}
 
+/* ---- 詳細: よく使う操作(確率・選ばれやすさ・延長・リンク)を上にまとめる ---- */
+.pctrow,.mcnt{display:none}
+.quick{background:var(--surface2);border-radius:var(--radius);padding:14px}
+.qtop{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+.qpct{display:flex;align-items:baseline;gap:10px}.qpct b{font-size:30px;line-height:1;color:#9cc0ff}.qpct span{color:var(--muted);font-size:12px}
+.qlife{display:flex;gap:10px;align-items:center;color:var(--muted);font-size:12px;flex:1 1 220px}.qlife .btn{white-space:nowrap;flex:none;margin-left:auto}
+.qwt{align-items:center;margin-top:12px}.qwt label{color:var(--muted);font-size:13px;white-space:nowrap}.qwt input{max-width:96px}
+details.more{margin-top:8px;background:transparent;padding:0}details.more summary{font-size:12px}
+details.urls{background:var(--surface2)}details.urls summary{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--text)}
+details.urls[open] summary{margin-bottom:10px}
+.urlrow a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 /* ---- スマホ(幅720px以下): 横にはみ出さない・1列・タップしやすく。PC表示は変えない ---- */
 .menubtn{display:none}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
@@ -264,4 +275,30 @@ img,video{max-width:100%}
   .drawer header .note{order:5;flex:1 0 100%;margin:0!important}
   #toast{left:12px;right:12px;transform:none;bottom:calc(16px + env(safe-area-inset-bottom))}
   .post video,.post img.full{max-height:60vh}
+}
+
+/* ---- スマホの一覧: 小さなサムネ+本文+割合の行を、1画面に何件も並べる(PC表示は変えない) ---- */
+@media (max-width:720px){
+  .grid{gap:8px;padding:8px 10px calc(20px + env(safe-area-inset-bottom))}
+  .card{display:grid;grid-template-columns:92px minmax(0,1fr);align-items:stretch;border-radius:12px}
+  .card .thumb{aspect-ratio:auto;min-height:92px;height:100%}
+  .card .overlay{display:none}
+  .card .warn{left:4px;top:4px;width:22px;height:22px;font-size:13px}
+  .card .body{padding:8px 10px;gap:3px;min-width:0}
+  .card .author{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card .excerpt{font-size:14px;line-height:1.45;min-height:0;-webkit-line-clamp:2}
+  .card .excerpt.full{-webkit-line-clamp:3;display:-webkit-box}
+  .pctrow{display:flex;align-items:center;gap:8px;margin-top:2px}
+  .pctrow b{font-size:17px;color:#9cc0ff;min-width:50px;font-variant-numeric:tabular-nums}
+  .pctrow .bar{flex:1;height:6px;border-radius:3px;background:#262c3a;overflow:hidden}
+  .pctrow .bar i{display:block;height:100%;background:linear-gradient(90deg,#2f6fed,#6aa0ff);border-radius:3px}
+  .card .foot{font-size:11px;gap:4px 6px}
+  .mcnt{display:inline;color:var(--muted)}
+  .card .foot .site{font-size:11px}
+  .card .foot>span:last-child{margin-left:auto}
+  .card.off .pctrow b{color:var(--muted)}
+  /* 詳細: 上にまとめた操作を大きく */
+  .qpct b{font-size:34px}
+  .qwt input{font-size:18px;max-width:84px}
+  .drawer .scroll{gap:16px}
 }

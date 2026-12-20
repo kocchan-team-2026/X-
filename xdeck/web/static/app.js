@@ -63,6 +63,7 @@ function pctOf(w){
   const tot=works.filter(hasMedia).reduce((n,x)=>n+wtOf(x),0);
   return tot>0?wtOf(w)/tot*100:0;
 }
+const dpctText=w=>{const v=pctOf(w);return noAff(w)?'0%':v==null?'対象外':fmtPct(v);};
 function decayText(w){const d=Number(w.days_left);return d<=0?'⏳ 期限切れ: 一括予約で選ばれません(確率0%)。続けるなら「延長」':`⏳ あと${Math.ceil(d)}日で選ばれなくなります(日がたつほど選ばれにくくなります)`;}
 const NOAFF_MSG='アフィリエイトリンクが未登録のため、一括予約では投稿されません(確率0%)。作品を開いてリンクを保存すると対象になります';
 const fmtPct=v=>(v>=10||v===0?Math.round(v):Math.round(v*10)/10)+'%';
@@ -73,6 +74,7 @@ function render(){
     list=list.sort((x,y)=>pc.get(y)-pc.get(x));
   }
   $('#count').textContent=`${list.length} / ${works.length} 作品`;
+  const mxp=Math.max(0.0001,...list.map(w=>pctOf(w)||0));  // 割合の棒グラフは、いちばん高いものを満タンにして見比べやすくする
   $('#grid').innerHTML=list.length?list.map(w=>{
     const t=thumbOf(w),p=w.posts[0]||{},nv=countVideos(w),pc=pctOf(w),off=!IS_ENT&&wtOf(w)<=0,na=noAff(w);
     return `<button class="card${off?' off':''}" data-w="${esc(w.work_id)}"${off&&!na?' title="選ばれやすさ0: 一括予約の自動選択から外れています"':''}>
@@ -81,7 +83,8 @@ function render(){
         <div class="overlay">${nv?`<span class="pill">▶ 動画${nv}</span>`:''}${IS_FORTUNE?'':`<span class="pill">投稿${w.posts.length}</span>`}${(()=>{const pl=IS_FORTUNE?planOf(w):null;return pl?`<span class="pill plan ${pl.cls}" title="投稿予定">🕒 ${fmt(pl.t)}・${pl.label}</span>`:''})()}${pc==null?'':`<span class="pill pct" title="一括予約で選ばれる確率">🎲 ${fmtPct(pc)}</span>`}</div></div>
       <div class="body"><div class="author">${esc(p.author||'(投稿なし)')}</div>
         <div class="excerpt${IS_FORTUNE?' full':''}">${esc(p.text||'')}</div>
-        <div class="foot">${[...new Set(w.urls.map(u=>u.site))].map(s=>`<span class="site ${s}">${s}</span>`).join('')}
+        ${pc==null?'':`<div class="pctrow" title="一括予約で選ばれる確率"><b>${fmtPct(pc)}</b><span class="bar"><i style="width:${Math.max(pc>0?3:0,pc/mxp*100)}%"></i></span></div>`}
+        <div class="foot"><span class="mcnt">${nv?`▶${nv} `:''}${IS_FORTUNE?'':`投稿${w.posts.length}`}</span>${[...new Set(w.urls.map(u=>u.site))].map(s=>`<span class="site ${s}">${s}</span>`).join('')}
           <span>更新 ${fmt(w.updated_at)}</span></div></div></button>`;}).join('')
     :`<div class="empty">${works.length?'条件に合う作品がありません':'まだ保存された作品がありません。Discord に X のリンクを送ってください。'}</div>`;
 }
@@ -134,20 +137,21 @@ async function drawDrawer(w){
       <button class="iconbtn" id="dclose" aria-label="閉じる">✕</button></header>
     <div class="scroll">
       ${IS_FORTUNE?fortuneSec(w):''}
-      ${IS_ENT||IS_FORTUNE?'':`<section class="sec"><h3>アフィリエイトリンク</h3>
-        <div class="affrow"><input id="aff" type="url" inputmode="url" placeholder="MyFansで作成したURLを貼り付け" value="${esc(w.affiliate||'')}" aria-label="アフィリエイトリンク">
-          <button class="btn primary" id="affsave">保存</button><button class="btn" id="affcopy" ${w.affiliate?'':'disabled'}>コピー</button></div>
-        <div class="row" style="margin-top:8px"><button class="btn primary" id="affopen">↗ MyFansアフィリンクを作成</button></div>
-        <div class="note" id="affnote">${w.affiliate?'':'「MyFansアフィリンクを作成」を押すと作成ページが開きます。できたリンクをここに貼り付けて「保存」を押してください。'}</div></section>`}
-      ${IS_ENT||IS_FORTUNE?'':`<section class="sec"><h3>選ばれやすさ(一括予約のランダム選択)</h3>
-        <div class="affrow"><input id="wt" type="number" min="0" max="10" step="0.5" value="${w.weight==null?1:w.weight}" style="max-width:110px" aria-label="選ばれやすさ">
+      ${IS_ENT||IS_FORTUNE?'':`<section class="sec quick"><div class="qtop"><div class="qpct"><b id="dpct">${dpctText(w)}</b><span>一括予約で選ばれる確率</span></div>
+          ${w.days_left==null?'':`<div class="qlife"><span id="declife">${decayText(w)}</span><button class="btn" id="wtextend">延長</button></div>`}</div>
+        <div class="affrow qwt"><label for="wt">選ばれやすさ</label><input id="wt" type="number" min="0" max="10" step="0.5" value="${w.weight==null?1:w.weight}" aria-label="選ばれやすさ">
           <button class="btn primary" id="wtsave">保存</button></div>
-        ${w.days_left==null?'':`<div class="affrow" style="margin-top:8px"><span class="note" id="declife" style="margin:0">${decayText(w)}</span><button class="btn" id="wtextend">延長</button></div>`}
-        <div class="note" id="wtnote">${noAff(w)?'⚠ '+NOAFF_MSG+'。':''}標準=1 / 2にすると標準の2倍選ばれやすい / 0.5で半分 / 0で自動選択から外す(0〜10)。作品ごとの確率は「この作品の重み ÷ 全作品の重みの合計」です。</div></section>`}
-      ${IS_FORTUNE?'':`<section class="sec"><h3>作品URL</h3>${w.urls.length?w.urls.map(u=>`<div class="urlrow"><span class="site ${u.site}">${u.site}</span>
+        <div class="note" id="wtnote">${noAff(w)?'⚠ '+NOAFF_MSG+'。':''}</div>
+        <details class="more"><summary>選ばれやすさの説明</summary><div class="note">標準=1 / 2にすると標準の2倍選ばれやすい / 0.5で半分 / 0で自動選択から外す(0〜10)。作品ごとの確率は「この作品の重み ÷ 全作品の重みの合計」です。古い作品は、登録から約2週間かけて選ばれにくくなります(「延長」で今日から数え直し)。</div></details></section>
+      <section class="sec"><h3>アフィリエイトリンク</h3>
+        <div class="affrow"><input id="aff" type="url" inputmode="url" placeholder="MyFansで作成したURLを貼り付け" value="${esc(w.affiliate||'')}" aria-label="アフィリエイトリンク">
+          <button class="btn" id="affcopy" ${w.affiliate?'':'disabled'}>コピー</button><button class="btn primary" id="affsave">保存</button></div>
+        <div class="row" style="margin-top:8px"><button class="btn" id="affopen">↗ MyFansアフィリンクを作成</button></div>
+        <div class="note" id="affnote">${w.affiliate?'':'作成ページで作ったリンクをここに貼り付けて「保存」(Discordに送っても自動で入ります)'}</div></section>`}
+      ${IS_FORTUNE?'':`<details class="sec urls"${w.urls.length&&IS_ENT?' open':''}><summary>作品URL(${w.urls.length}件)${[...new Set(w.urls.map(u=>u.site))].map(x=>`<span class="site ${x}">${x}</span>`).join('')}</summary>${w.urls.length?w.urls.map(u=>`<div class="urlrow"><span class="site ${u.site}">${u.site}</span>
         <a href="${esc(u.url)}" target="_blank" rel="noopener">${esc(u.url)}</a>
         <button class="btn sm" data-copyurl="${esc(u.url)}">コピー</button><span class="note" style="margin:0">${fmt(u.added_at)}</span></div>`).join('')
-        :'<div class="note">スレッドに MyFans / FANZA の URL を送ると、ここに表示されます。</div>'}</section>`}
+        :'<div class="note">スレッドに MyFans / FANZA の URL を送ると、ここに表示されます。</div>'}</details>`}
       <section class="sec"><h3>保存した投稿(${w.posts.length}件)</h3>${w.posts.map(p=>`<div class="post">
         <div class="meta"><b>${esc(p.author)}</b><span>🕒 保存 ${fmt(p.saved_at)}</span><a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:#8ecdf8;font-size:12px">元の投稿</a>
           ${p.discord&&p.discord.url?`<a href="${esc(p.discord.url)}" target="_blank" rel="noopener" style="color:#8ecdf8;font-size:12px">Discordで開く${p.discord.thread?'('+esc(p.discord.thread)+')':''}</a>`:''}
@@ -194,7 +198,7 @@ async function drawDrawer(w){
       if(!(v>=0&&v<=10)){toast('0〜10の数値を入れてください',true);return;}
       try{
         const r=await api('/api/weight',{method:'POST',body:JSON.stringify({work_id:w.work_id,weight:v})});
-        w.weight=r.weight;render();$('#wtnote').textContent='保存しました ✓(この作品が選ばれる確率: '+(noAff(w)?'0%(アフィリエイトリンク未登録)':pctOf(w)==null?'対象外(動画・画像なし)':fmtPct(pctOf(w)))+')';toast('選ばれやすさを保存しました ✓');
+        w.weight=r.weight;render();$('#dpct').textContent=dpctText(w);$('#wtnote').textContent='保存しました ✓(この作品が選ばれる確率: '+(noAff(w)?'0%(アフィリエイトリンク未登録)':pctOf(w)==null?'対象外(動画・画像なし)':fmtPct(pctOf(w)))+')';toast('選ばれやすさを保存しました ✓');
       }catch(e){toast('保存に失敗: '+e.message,true);}
     };
     $('#wtsave').onclick=wsave;
@@ -202,7 +206,7 @@ async function drawDrawer(w){
     if(ext)ext.onclick=async()=>{
       try{
         const r=await api('/api/extend',{method:'POST',body:JSON.stringify({work_id:w.work_id})});
-        Object.assign(w,{extended_at:r.extended_at,decay_factor:r.decay_factor,days_left:r.days_left});render();
+        Object.assign(w,{extended_at:r.extended_at,decay_factor:r.decay_factor,days_left:r.days_left});render();$('#dpct').textContent=dpctText(w);
         $('#declife').textContent=decayText(w);toast('延長しました ✓(今日から数え直します)');
       }catch(e){toast('延長に失敗: '+e.message,true);}
     };
